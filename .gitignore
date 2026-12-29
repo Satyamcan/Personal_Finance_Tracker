@@ -31,3 +31,7 @@ google-services.json
 
 # Android Profiling
 *.hprof
+venv/
+node_modules/
+__pycache__/
+*.db
