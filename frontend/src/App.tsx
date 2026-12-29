@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 
 const API = "http://127.0.0.1:8000";
 
+// Today's date as YYYY-MM-DD
+const today = () => new Date().toLocaleDateString("en-CA");
+
 type Transaction = {
   id: string;
   amount: number;
@@ -25,12 +28,16 @@ export default function App() {
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
+  const [date, setDate] = useState(today());
+  const [month, setMonth] = useState(""); // "" means all months
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   // Get the latest data from FastAPI
   async function loadData() {
+    const filter = month ? `?month=${month}` : "";
     try {
-      const list = await fetch(`${API}/transactions`);
-      const totals = await fetch(`${API}/summary`);
+      const list = await fetch(`${API}/transactions${filter}`);
+      const totals = await fetch(`${API}/summary${filter}`);
       if (!list.ok || !totals.ok) throw new Error();
       setTransactions(await list.json());
       setSummary(await totals.json());
@@ -40,26 +47,46 @@ export default function App() {
     }
   }
 
-  // Load once when the page opens
+  // Load when the page opens and when the month changes
   useEffect(() => {
     loadData();
-  }, []);
+  }, [month]);
 
-  async function addTransaction(event: { preventDefault(): void }) {
+  function resetForm() {
+    setEditingId(null);
+    setAmount("");
+    setType("expense");
+    setCategory("");
+    setDescription("");
+    setDate(today());
+  }
+
+  // Put an existing transaction into the form
+  function startEditing(t: Transaction) {
+    setEditingId(t.id);
+    setAmount(String(t.amount));
+    setType(t.type);
+    setCategory(t.category);
+    setDescription(t.description);
+    setDate(t.date);
+  }
+
+  async function saveTransaction(event: { preventDefault(): void }) {
     event.preventDefault(); // stop the page from reloading
     try {
-      const response = await fetch(`${API}/transactions`, {
-        method: "POST",
+      const url = editingId
+        ? `${API}/transactions/${editingId}`
+        : `${API}/transactions`;
+      const response = await fetch(url, {
+        method: editingId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount, type, category, description }),
+        body: JSON.stringify({ amount, type, category, description, date }),
       });
       if (!response.ok) {
         setError("Not saved. Check the amount and category.");
         return;
       }
-      setAmount("");
-      setCategory("");
-      setDescription("");
+      resetForm();
       await loadData();
     } catch {
       setError("Could not save. Is FastAPI running?");
@@ -76,6 +103,7 @@ export default function App() {
         setError("Could not delete.");
         return;
       }
+      if (id === editingId) resetForm();
       await loadData();
     } catch {
       setError("Could not delete. Is FastAPI running?");
@@ -85,6 +113,16 @@ export default function App() {
   return (
     <main style={{ maxWidth: 600, margin: "0 auto", padding: 16 }}>
       <h1>Personal Finance Tracker</h1>
+
+      <label>
+        Month:{" "}
+        <input
+          type="month"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+        />
+      </label>{" "}
+      <button onClick={() => setMonth("")}>Show all</button>
 
       {summary && (
         <section>
@@ -98,7 +136,7 @@ export default function App() {
       {error && <p style={{ color: "crimson" }}>{error}</p>}
 
       <form
-        onSubmit={addTransaction}
+        onSubmit={saveTransaction}
         style={{ display: "flex", flexDirection: "column", gap: 8 }}
       >
         <input
@@ -125,7 +163,20 @@ export default function App() {
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
-        <button type="submit">Add transaction</button>
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          required
+        />
+        <button type="submit">
+          {editingId ? "Save changes" : "Add transaction"}
+        </button>
+        {editingId && (
+          <button type="button" onClick={resetForm}>
+            Cancel
+          </button>
+        )}
       </form>
 
       <h2>Transactions</h2>
@@ -133,6 +184,7 @@ export default function App() {
         <p key={t.id}>
           {t.date} · {t.category} · {t.type === "income" ? "+" : "-"}₹{t.amount}{" "}
           {t.description && `(${t.description}) `}
+          <button onClick={() => startEditing(t)}>Edit</button>{" "}
           <button onClick={() => deleteTransaction(t.id)}>Delete</button>
         </p>
       ))}
